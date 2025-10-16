@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive BGP Hijacking Demonstration</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow: hidden; /* Prevent scrollbars during animations */
+        }
+        .as-node {
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+            transition: background-color 0.5s ease, border-color 0.5s ease, transform 0.3s ease;
+            position: absolute;
+            z-index: 10;
+        }
+        .as-node:hover {
+            transform: scale(1.05);
+        }
+        /* Adjusted positioning for clarity and space for bus networks - moved up */
+        #as-11344 { top: 5%; left: 45%; }
+        #as-17557 { top: 80%; left: 15%; }
+        #as-3491 { top: 40%; left: 25%; }
+        #as-701 { top: 25%; left: 65%; }
+        #as-1239 { top: 65%; left: 45%; }
+        #as-9876 { top: 80%; left: 80%; }
+
+        .connection-line {
+            position: absolute;
+            background-color: #9ca3af;
+            height: 2px;
+            z-index: 1;
+            transform-origin: 0 0;
+            transition: background-color 0.5s ease, height 0.3s ease;
+        }
+        .path-active {
+            background-color: #2563eb;
+            height: 4px;
+            z-index: 5;
+        }
+        .path-hijacked {
+            background-color: #dc2626;
+            height: 4px;
+            z-index: 5;
+        }
+        .bgp-update-dot {
+            position: absolute;
+            width: 14px;
+            height: 14px;
+            border-radius: 9999px;
+            z-index: 20;
+            opacity: 0;
+            background-color: #f59e0b;
+            box-shadow: 0 0 10px #f59e0b, 0 0 20px #f59e0b;
+        }
+        .traffic-dot {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background-color: #3b82f6;
+            z-index: 6; /* Above active paths, below AS nodes */
+            box-shadow: 0 0 8px #3b82f6;
+            opacity: 0; /* Start invisible */
+        }
+        .black-hole {
+            position: absolute;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            background-color: #111827;
+            z-index: 8;
+            box-shadow: 0 0 15px 5px rgba(220, 38, 38, 0.4);
+            top: 90%;
+            left: 5%;
+            transition: opacity 0.5s ease;
+        }
+       
+        /* --- Bus Topology Styling (Using DIVs) --- */
+        .internal-network-cluster {
+            position: absolute;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            z-index: 9;
+        }
+        .drop-line {
+            width: 2px;
+            height: 15px; /* Default length of the drop line */
+            background-color: #9ca3af;
+        }
+        .bus-line {
+            position: relative;
+            width: 60px; /* Width of the bus */
+            height: 2px;
+            background-color: #9ca3af;
+        }
+        .internal-node {
+            width: 8px;
+            height: 8px;
+            background-color: #e2e8f0;
+            border: 1px solid #9ca3af;
+            border-radius: 50%;
+            position: absolute;
+            z-index: 1;
+            top: 50%;
+            transform: translateY(-50%);
+        }
+        .bus-line .internal-node:nth-child(1) { left: 0%; }
+        .bus-line .internal-node:nth-child(2) { left: 33%; }
+        .bus-line .internal-node:nth-child(3) { left: 66%; }
+        .bus-line .internal-node:nth-child(4) { left: 100%; }
+
+        /* Positioning for internal network clusters below their parent AS */
+        #internal-11344 { top: 15%; left: 47%; }
+        
+        /* --- Overrides for specific layouts --- */
+
+        /* AS 3491 (PCCW) - Left Side */
+        #internal-3491 {
+            top: 43%; 
+            left: calc(25% - 32px); 
+            flex-direction: row;
+            align-items: center;
+        }
+        #internal-3491 .drop-line { order: 2; width: 30px; height: 2px; }
+        #internal-3491 .bus-line { order: 1; width: 2px; height: 60px; }
+        #internal-3491 .internal-node { left: 50%; transform: translateX(-50%); }
+        #internal-3491 .bus-line .internal-node:nth-child(1) { top: 0%; }
+        #internal-3491 .bus-line .internal-node:nth-child(2) { top: 33%; }
+        #internal-3491 .bus-line .internal-node:nth-child(3) { top: 66%; }
+        #internal-3491 .bus-line .internal-node:nth-child(4) { top: 100%; }
+        
+        /* AS 17557 (Pakistan Tel) - Left Side */
+        #internal-17557 {
+            top: 83%;
+            left: calc(15% - 32px);
+            flex-direction: row;
+            align-items: center;
+        }
+        #internal-17557 .drop-line { order: 2; width: 30px; height: 2px; }
+        #internal-17557 .bus-line { order: 1; width: 2px; height: 60px; }
+        #internal-17557 .internal-node { left: 50%; transform: translateX(-50%); }
+        #internal-17557 .bus-line .internal-node:nth-child(1) { top: 0%; }
+        #internal-17557 .bus-line .internal-node:nth-child(2) { top: 33%; }
+        #internal-17557 .bus-line .internal-node:nth-child(3) { top: 66%; }
+        #internal-17557 .bus-line .internal-node:nth-child(4) { top: 100%; }
+
+        /* AS 1239 (Sprint) - Bottom, Longer Link */
+        #internal-1239 { top: 75%; left: 47%; }
+        #internal-1239 .drop-line { height: 30px; }
+
+        /* AS 701 (Verizon) - Right Side */
+        #internal-701 {
+            top: 28%;
+            left: calc(65% + 96px); /* 96px is width of AS node */
+            flex-direction: row;
+            align-items: center;
+        }
+        #internal-701 .drop-line { order: 1; width: 30px; height: 2px; }
+        #internal-701 .bus-line { order: 2; width: 2px; height: 60px; }
+        #internal-701 .internal-node { left: 50%; transform: translateX(-50%); }
+        #internal-701 .bus-line .internal-node:nth-child(1) { top: 0%; }
+        #internal-701 .bus-line .internal-node:nth-child(2) { top: 33%; }
+        #internal-701 .bus-line .internal-node:nth-child(3) { top: 66%; }
+        #internal-701 .bus-line .internal-node:nth-child(4) { top: 100%; }
+
+        /* AS 9876 (Your ISP) - Right Side */
+        #internal-9876 {
+            top: 83%;
+            left: calc(80% + 96px);
+            flex-direction: row;
+            align-items: center;
+        }
+        #internal-9876 .drop-line { order: 1; width: 30px; height: 2px; }
+        #internal-9876 .bus-line { order: 2; width: 2px; height: 60px; }
+        #internal-9876 .internal-node { left: 50%; transform: translateX(-50%); }
+        #internal-9876 .bus-line .internal-node:nth-child(1) { top: 0%; }
+        #internal-9876 .bus-line .internal-node:nth-child(2) { top: 33%; }
+        #internal-9876 .bus-line .internal-node:nth-child(3) { top: 66%; }
+        #internal-9876 .bus-line .internal-node:nth-child(4) { top: 100%; }
+    </style>
+</head>
+<body class="bg-gray-100 flex flex-col lg:flex-row items-center justify-center min-h-screen p-4">
+
+    <!-- Main Container -->
+    <div class="w-full max-w-7xl h-[90vh] bg-white rounded-2xl shadow-2xl flex flex-col lg:flex-row p-4 lg:p-6 gap-4">
+
+        <!-- Control Panel -->
+        <div class="w-full lg:w-1/4 bg-gray-50 p-6 rounded-xl flex flex-col border border-gray-200">
+            <h1 class="text-sm font-bold text-gray-800 mb-2">BGP Simulation</h1>
+            <p class="text-sm text-gray-500 mb-6">Based on the 2008 Pakistan-YouTube incident.</p>
+            
+            <div id="status-panel" class="flex-grow space-y-4">
+                <div id="stage-0">
+                    <h2 class="font-semibold text-lg text-blue-600">Stage 1: Normal Operation</h2>
+                    <p class="text-gray-600 text-sm">The internet is working as expected. Autonomous Systems (AS) share routing information via the Border Gateway Protocol (BGP). Traffic from any ISP can reach YouTube through the shortest, most efficient path.</p>
+                </div>
+                 <div id="stage-1" class="hidden">
+                    <h2 class="font-semibold text-lg text-red-600">Stage 2: The Block is Issued</h2>
+                    <p class="text-gray-600 text-sm">Pakistan Telecom (AS 17557) is ordered to block YouTube. They create a more specific route to YouTube's IP address block and direct it to a "null" interface (a black hole). They announce this new, highly specific route to their neighbors.</p>
+                </div>
+                 <div id="stage-2" class="hidden">
+                    <h2 class="font-semibold text-lg text-orange-600">Stage 3: The Route Leaks</h2>
+                    <p class="text-gray-600 text-sm">A neighboring ISP (PCCW Global, AS 3491) receives this new route. BGP always prefers a more specific route. Believing this is a legitimate, more efficient path, PCCW updates its own routing table and propagates the announcement to all of its peering partners across the internet.</p>
+                </div>
+                 <div id="stage-3" class="hidden">
+                    <h2 class="font-semibold text-lg text-red-700">Stage 4: Global Hijack</h2>
+                    <p class="text-gray-600 text-sm">The incorrect route spreads like wildfire. Routers globally update their tables, redirecting YouTube-bound traffic to the Pakistan ISP. Since the route leads to a black hole, YouTube becomes inaccessible worldwide. This is a classic "BGP route hijack."</p>
+                </div>
+            </div>
+
+            <div class="mt-auto pt-6 space-y-3">
+                <button id="block-btn" class="w-full bg-red-600 text-white font-medium text-sm py-2 px-4 rounded-lg hover:bg-red-700 transition-colors focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 disabled:bg-gray-400 disabled:cursor-not-allowed">
+                    Block YouTube in Pakistan
+                </button>
+                <button id="resume-btn" class="w-full bg-green-600 text-white font-medium text-sm py-2 px-4 rounded-lg hover:bg-green-700 transition-colors focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-offset-2 hidden">
+                    Continue to Next Stage
+                </button>
+                <button id="reset-btn" class="w-full bg-gray-600 text-white font-medium text-sm py-2 px-4 rounded-lg hover:bg-gray-700 transition-colors focus:outline-none focus:ring-2 focus:ring-gray-500 focus:ring-offset-2">
+                    Reset Simulation
+                </button>
+            </div>
+        </div>
+
+        <!-- Network Diagram -->
+        <div id="diagram-container" class="w-full lg:w-3/4 h-full bg-gray-200/50 rounded-xl relative overflow-hidden">
+            <!-- AS Nodes -->
+            <div id="as-11344" class="as-node bg-red-500 border-2 border-red-600 text-white p-2 rounded-lg text-center w-24">
+                <p class="font-bold text-xs">AS 11344</p>
+                <p class="text-[10px] leading-tight">YouTube</p>
+                <div class="status-text text-[10px] mt-1 bg-black/20 rounded p-1 leading-tight">Healthy</div>
+            </div>
+             <div id="as-17557" class="as-node bg-blue-500 border-2 border-blue-600 text-white p-2 rounded-lg text-center w-24">
+                <p class="font-bold text-xs">AS 17557</p>
+                <p class="text-[10px] leading-tight">Pakistan Telecom</p>
+                <div class="status-text text-[10px] mt-1 bg-black/20 rounded p-1 leading-tight">Routing via AS 3491</div>
+            </div>
+            <div id="as-3491" class="as-node bg-blue-500 border-2 border-blue-600 text-white p-2 rounded-lg text-center w-24">
+                <p class="font-bold text-xs">AS 3491</p>
+                <p class="text-[10px] leading-tight">PCCW Global</p>
+                <div class="status-text text-[10px] mt-1 bg-black/20 rounded p-1 leading-tight">Routing via AS 701</div>
+            </div>
+            <div id="as-701" class="as-node bg-blue-500 border-2 border-blue-600 text-white p-2 rounded-lg text-center w-24">
+                <p class="font-bold text-xs">AS 701</p>
+                <p class="text-[10px] leading-tight">Verizon (Tier 1)</p>
+                <div class="status-text text-[10px] mt-1 bg-black/20 rounded p-1 leading-tight">Direct to YouTube</div>
+            </div>
+            <div id="as-1239" class="as-node bg-blue-500 border-2 border-blue-600 text-white p-2 rounded-lg text-center w-24">
+                <p class="font-bold text-xs">AS 1239</p>
+                <p class="text-[10px] leading-tight">Sprint (Tier 1)</p>
+                <div class="status-text text-[10px] mt-1 bg-black/20 rounded p-1 leading-tight">Routing via AS 701</div>
+            </div>
+             <div id="as-9876" class="as-node bg-blue-500 border-2 border-blue-600 text-white p-2 rounded-lg text-center w-24">
+                <p class="font-bold text-xs">AS 9876</p>
+                <p class="text-[10px] leading-tight">Your ISP</p>
+                 <div class="status-text text-[10px] mt-1 bg-black/20 rounded p-1 leading-tight">Routing via AS 1239</div>
+            </div>
+            
+            <!-- Internal Networks (Rebuilt with DIVs) -->
+            <div id="internal-11344" class="internal-network-cluster"><div class="drop-line"></div><div class="bus-line"><div class="internal-node"></div><div class="internal-node"></div><div class="internal-node"></div><div class="internal-node"></div></div></div>
+            <div id="internal-17557" class="internal-network-cluster"><div class="bus-line"><div class="internal-node"></div><div class="internal-node"></div><div class="internal-node"></div><div class="internal-node"></div></div><div class="drop-line"></div></div>
+            <div id="internal-3491" class="internal-network-cluster"><div class="bus-line"><div class="internal-node"></div><div class="internal-node"></div><div class="internal-node"></div><div class="internal-node"></div></div><div class="drop-line"></div></div>
+            <div id="internal-701" class="internal-network-cluster"><div class="drop-line"></div><div class="bus-line"><div class="internal-node"></div><div class="internal-node"></div><div class="internal-node"></div><div class="internal-node"></div></div></div>
+            <div id="internal-1239" class="internal-network-cluster"><div class="drop-line"></div><div class="bus-line"><div class="internal-node"></div><div class="internal-node"></div><div class="internal-node"></div><div class="internal-node"></div></div></div>
+            <div id="internal-9876" class="internal-network-cluster"><div class="drop-line"></div><div class="bus-line"><div class="internal-node"></div><div class="internal-node"></div><div class="internal-node"></div><div class="internal-node"></div></div></div>
+
+            <div id="update-dot" class="bgp-update-dot"></div>
+            <div id="black-hole" class="black-hole hidden"></div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- DOM ELEMENTS ---
+            const diagram = document.getElementById('diagram-container');
+            const nodes = {
+                youtube: document.getElementById('as-11344'),
+                pakistan: document.getElementById('as-17557'),
+                pccw: document.getElementById('as-3491'),
+                verizon: document.getElementById('as-701'),
+                sprint: document.getElementById('as-1239'),
+                yourISP: document.getElementById('as-9876')
+            };
+            const updateDot = document.getElementById('update-dot');
+            const blackHole = document.getElementById('black-hole');
+            const blockBtn = document.getElementById('block-btn');
+            const resumeBtn = document.getElementById('resume-btn');
+            const resetBtn = document.getElementById('reset-btn');
+            const statusPanels = [
+                document.getElementById('stage-0'),
+                document.getElementById('stage-1'),
+                document.getElementById('stage-2'),
+                document.getElementById('stage-3'),
+            ];
+            
+            // --- STATE ---
+            let connections = [];
+            let currentStage = 0;
+            let trafficIntervals = [];
+
+            // --- FUNCTIONS ---
+            
+            function drawLine(node1, node2, id) {
+                const rect1 = node1.getBoundingClientRect();
+                const rect2 = node2.getBoundingClientRect();
+                const diagramRect = diagram.getBoundingClientRect();
+
+                const x1 = rect1.left + rect1.width / 2 - diagramRect.left;
+                const y1 = rect1.top + rect1.height / 2 - diagramRect.top;
+                const x2 = rect2.left + rect2.width / 2 - diagramRect.left;
+                const y2 = rect2.top + rect2.height / 2 - diagramRect.top;
+
+                const length = Math.sqrt((x2 - x1) ** 2 + (y2 - y1) ** 2);
+                const angle = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+
+                const line = document.createElement('div');
+                line.classList.add('connection-line');
+                line.id = id;
+                line.style.width = `${length}px`;
+                line.style.left = `${x1}px`;
+                line.style.top = `${y1}px`;
+                line.style.transform = `rotate(${angle}deg)`;
+                diagram.appendChild(line);
+                return line;
+            }
+
+            async function animatePacket(fromNode, toNode, duration = 1500) {
+                const fromRect = fromNode.getBoundingClientRect();
+                const toRect = toNode.getBoundingClientRect();
+                const diagramRect = diagram.getBoundingClientRect();
+
+                const startX = fromRect.left + fromRect.width / 2 - diagramRect.left - (updateDot.offsetWidth / 2);
+                const startY = fromRect.top + fromRect.height / 2 - diagramRect.top - (updateDot.offsetHeight / 2);
+                const endX = toRect.left + toRect.width / 2 - diagramRect.left - (updateDot.offsetWidth / 2);
+                const endY = toRect.top + toRect.height / 2 - diagramRect.top - (updateDot.offsetHeight / 2);
+
+                updateDot.style.transition = 'none';
+                updateDot.style.transform = `translate(${startX}px, ${startY}px)`;
+                updateDot.style.opacity = '1';
+
+                await new Promise(resolve => setTimeout(resolve, 50)); 
+                
+                updateDot.style.transition = `transform ${duration}ms ease-in-out`;
+                updateDot.style.transform = `translate(${endX}px, ${endY}px)`;
+                
+                await new Promise(resolve => setTimeout(resolve, duration));
+                updateDot.style.opacity = '0';
+            }
+            
+            function updateStatus(stage) {
+                statusPanels.forEach((panel, index) => {
+                    panel.classList.toggle('hidden', index !== stage);
+                });
+            }
+            
+            function setNodeStatus(node, text, state) {
+                const statusText = node.querySelector('.status-text');
+                statusText.textContent = text;
+                
+                node.className = 'as-node p-2 rounded-lg text-center w-24';
+                
+                switch(state) {
+                    case 'normal':
+                        node.classList.add('bg-blue-500', 'border-2', 'border-blue-600', 'text-white');
+                        break;
+                    case 'source':
+                         node.classList.add('bg-red-700', 'border-2', 'border-red-800', 'text-white');
+                        break;
+                    case 'hijacked':
+                        node.classList.add('bg-orange-500', 'border-2', 'border-orange-600', 'text-white');
+                        break;
+                    case 'target':
+                        node.classList.add('bg-red-500', 'border-2', 'border-red-600', 'text-white');
+                        break;
+                }
+            }
+            
+            // --- Normal & Blocked Traffic Simulation ---
+            async function movePacket(fromEl, toEl, duration) {
+                const dot = document.createElement('div');
+                dot.className = 'traffic-dot';
+                diagram.appendChild(dot);
+
+                const fromRect = fromEl.getBoundingClientRect();
+                const toRect = toEl.getBoundingClientRect();
+                const diagramRect = diagram.getBoundingClientRect();
+
+                const startX = fromRect.left + fromRect.width / 2 - diagramRect.left - 5;
+                const startY = fromRect.top + fromRect.height / 2 - diagramRect.top - 5;
+                const endX = toRect.left + toRect.width / 2 - diagramRect.left - 5;
+                const endY = toRect.top + toRect.height / 2 - diagramRect.top - 5;
+
+                dot.style.transform = `translate(${startX}px, ${startY}px)`;
+                dot.style.opacity = '1';
+                
+                await new Promise(resolve => setTimeout(resolve, 20));
+
+                dot.style.transition = `transform ${duration}ms linear`;
+                dot.style.transform = `translate(${endX}px, ${endY}px)`;
+                await new Promise(resolve => setTimeout(resolve, duration));
+                
+                dot.remove();
+            }
+
+            async function movePacketAlongPath(path) {
+                for (let i = 0; i < path.length - 1; i++) {
+                    const fromNode = nodes[path[i]];
+                    const toNode = nodes[path[i+1]];
+                    const duration = 800;
+                    await movePacket(fromNode, toNode, duration);
+                }
+            }
+
+            function startNormalTrafficFlow() {
+                stopAllTrafficFlows();
+                const paths = [
+                    ['yourISP', 'sprint', 'verizon', 'youtube'],
+                    ['pakistan', 'pccw', 'verizon', 'youtube'],
+                    ['pccw', 'verizon', 'youtube'],
+                    ['sprint', 'verizon', 'youtube'],
+                ];
+                
+                // Intervals reduced by 20% for faster flow
+                trafficIntervals.push(setInterval(() => movePacketAlongPath(paths[0]), 2400));
+                trafficIntervals.push(setInterval(() => movePacketAlongPath(paths[1]), 2800));
+                trafficIntervals.push(setInterval(() => movePacketAlongPath(paths[2]), 3200));
+                trafficIntervals.push(setInterval(() => movePacketAlongPath(paths[3]), 3600));
+            }
+
+            function stopAllTrafficFlows() {
+                trafficIntervals.forEach(clearInterval);
+                trafficIntervals = [];
+                diagram.querySelectorAll('.traffic-dot').forEach(dot => dot.remove());
+            }
+
+            // --- Hijack Simulation Stages ---
+            async function stage1_BlockIssued() {
+                updateStatus(1);
+                stopAllTrafficFlows();
+                blackHole.classList.remove('hidden');
+
+                // Start traffic to black hole (20% faster)
+                trafficIntervals.push(setInterval(() => movePacket(nodes.pakistan, blackHole, 1200), 1600));
+                
+                // Start unaffected traffic (20% faster)
+                trafficIntervals.push(setInterval(() => movePacketAlongPath(['yourISP', 'sprint', 'verizon', 'youtube']), 2400));
+
+                setNodeStatus(nodes.pakistan, 'Traffic Black-holed', 'source');
+                await animatePacket(nodes.pakistan, nodes.pccw);
+                resumeBtn.classList.remove('hidden');
+            }
+
+            async function stage2_RouteLeak() {
+                updateStatus(2);
+                setNodeStatus(nodes.pakistan, 'Hijack Sent!', 'source');
+                setNodeStatus(nodes.pccw, 'Hijacked Route!', 'hijacked');
+                connections.find(c => c.id === 'conn-pakistan-pccw').element.classList.add('path-hijacked');
+                
+                await Promise.all([
+                    animatePacket(nodes.pccw, nodes.verizon),
+                    animatePacket(nodes.pccw, nodes.sprint)
+                ]);
+                resumeBtn.classList.remove('hidden');
+            }
+
+            async function stage3_GlobalHijack() {
+                updateStatus(3);
+                setNodeStatus(nodes.verizon, 'Hijacked Route!', 'hijacked');
+                setNodeStatus(nodes.sprint, 'Hijacked Route!', 'hijacked');
+                setNodeStatus(nodes.youtube, 'Inaccessible', 'source');
+                connections.find(c => c.id === 'conn-pccw-verizon').element.classList.add('path-hijacked');
+                connections.find(c => c.id === 'conn-pccw-sprint').element.classList.add('path-hijacked');
+                
+                await Promise.all([
+                     animatePacket(nodes.verizon, nodes.yourISP),
+                     animatePacket(nodes.sprint, nodes.yourISP)
+                ]);
+
+                setNodeStatus(nodes.yourISP, 'Hijacked Route!', 'hijacked');
+                connections.find(c => c.id === 'conn-sprint-yourISP').element.classList.add('path-hijacked');
+                connections.find(c => c.id === 'conn-verizon-yourISP').element.classList.add('path-hijacked');
+
+                setTimeout(() => {
+                     setNodeStatus(nodes.pccw, 'To YT via AS 17557', 'hijacked');
+                     setNodeStatus(nodes.verizon, 'To YT via AS 3491', 'hijacked');
+                     setNodeStatus(nodes.sprint, 'To YT via AS 3491', 'hijacked');
+                     setNodeStatus(nodes.yourISP, 'To YT via AS 1239', 'hijacked');
+                }, 500);
+            }
+            
+            function runSimulation() {
+                switch (currentStage) {
+                    case 1:
+                        stage1_BlockIssued();
+                        break;
+                    case 2:
+                        stage2_RouteLeak();
+                        break;
+                    case 3:
+                        stage3_GlobalHijack();
+                        break;
+                }
+            }
+
+            function resetSimulation() {
+                currentStage = 0;
+                updateStatus(0);
+                blackHole.classList.add('hidden');
+
+                blockBtn.disabled = false;
+                blockBtn.classList.remove('hidden');
+                resumeBtn.classList.add('hidden');
+                
+                setNodeStatus(nodes.youtube, 'Healthy', 'target');
+                setNodeStatus(nodes.pakistan, 'Routing via AS 3491', 'normal');
+                setNodeStatus(nodes.pccw, 'Routing via AS 701', 'normal');
+                setNodeStatus(nodes.verizon, 'Direct to YouTube', 'normal');
+                setNodeStatus(nodes.sprint, 'Routing via AS 701', 'normal');
+                setNodeStatus(nodes.yourISP, 'Routing via AS 1239', 'normal');
+                
+                connections.forEach(conn => {
+                    conn.element.classList.remove('path-active', 'path-hijacked');
+                });
+                
+                connections.find(c => c.id === 'conn-youtube-verizon').element.classList.add('path-active');
+                connections.find(c => c.id === 'conn-pccw-verizon').element.classList.add('path-active');
+                connections.find(c => c.id === 'conn-pakistan-pccw').element.classList.add('path-active');
+                connections.find(c => c.id === 'conn-verizon-sprint').element.classList.add('path-active');
+                connections.find(c => c.id === 'conn-sprint-yourISP').element.classList.add('path-active');
+
+                startNormalTrafficFlow();
+            }
+
+            function initializeDiagram() {
+                diagram.querySelectorAll('.connection-line').forEach(el => el.remove());
+                connections = [];
+                stopAllTrafficFlows();
+
+                const connectionDefs = [
+                    ['youtube', 'verizon'],
+                    ['pakistan', 'pccw'],
+                    ['pccw', 'verizon'],
+                    ['pccw', 'sprint'],
+                    ['verizon', 'sprint'],
+                    ['verizon', 'yourISP'],
+                    ['sprint', 'yourISP'],
+                ];
+
+                connectionDefs.forEach(([from, to]) => {
+                    const id = `conn-${from}-${to}`;
+                    const lineEl = drawLine(nodes[from], nodes[to], id);
+                    connections.push({ id, from, to, element: lineEl });
+                });
+                
+                resetSimulation();
+            }
+
+            // --- EVENT LISTENERS ---
+            blockBtn.addEventListener('click', () => {
+                blockBtn.disabled = true;
+                currentStage = 1;
+                runSimulation();
+            });
+
+            resumeBtn.addEventListener('click', () => {
+                stopAllTrafficFlows();
+                resumeBtn.classList.add('hidden');
+                currentStage++;
+                runSimulation();
+            });
+
+            resetBtn.addEventListener('click', resetSimulation);
+            
+            window.addEventListener('resize', initializeDiagram);
+
+            setTimeout(initializeDiagram, 100);
+        });
+    </script>
+</body>
+</html>
+
